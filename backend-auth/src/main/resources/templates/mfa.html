@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZeroTrust IAP - MFA验证</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .mfa-card { background: white; border-radius: 12px; padding: 40px; width: 400px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); text-align: center; }
+        .logo h1 { color: #333; font-size: 24px; margin-bottom: 10px; }
+        .logo p { color: #666; font-size: 14px; margin-bottom: 30px; }
+        .code-input { display: flex; justify-content: center; gap: 10px; margin-bottom: 30px; }
+        .code-input input { width: 50px; height: 60px; text-align: center; font-size: 24px; border: 2px solid #ddd; border-radius: 8px; }
+        .code-input input:focus { outline: none; border-color: #667eea; }
+        .btn { width: 100%; padding: 14px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; }
+        .error { background: #fee; color: #c00; padding: 12px; border-radius: 8px; margin-bottom: 20px; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div class="mfa-card">
+        <div class="logo">
+            <h1>多因素认证</h1>
+            <p>请输入您的动态验证码</p>
+        </div>
+        
+        <div class="error" id="error" style="display: none;"></div>
+        
+        <form id="mfaForm">
+            <div class="code-input">
+                <input type="text" maxlength="1" data-index="0" autofocus>
+                <input type="text" maxlength="1" data-index="1">
+                <input type="text" maxlength="1" data-index="2">
+                <input type="text" maxlength="1" data-index="3">
+                <input type="text" maxlength="1" data-index="4">
+                <input type="text" maxlength="1" data-index="5">
+            </div>
+            <button type="submit" class="btn">验证</button>
+        </form>
+    </div>
+    
+    <script>
+        const inputs = document.querySelectorAll('.code-input input');
+        inputs.forEach((input, index) => {
+            input.addEventListener('input', (e) => {
+                if (e.target.value && index < 5) inputs[index + 1].focus();
+            });
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Backspace' && !e.target.value && index > 0) inputs[index - 1].focus();
+            });
+        });
+        
+        const params = new URLSearchParams(window.location.search);
+        
+        document.getElementById('mfaForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const code = Array.from(inputs).map(i => i.value).join('');
+            const errorEl = document.getElementById('error');
+            
+            try {
+                const res = await fetch('/api/mfa/verify-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        userId: params.get('user_id'),
+                        code: code
+                    })
+                });
+                
+                if (!res.ok) throw new Error('验证码错误');
+                
+                const clientId = params.get('client_id');
+                const redirectUri = params.get('redirect_uri');
+                const state = params.get('state');
+                
+                if (clientId && redirectUri) {
+                    const codeRes = await fetch('/oauth2/code?user_id=' + params.get('user_id') + '&client_id=' + clientId + '&mfa_done=true');
+                    const codeData = await codeRes.json();
+                    window.location.href = redirectUri + '?code=' + codeData.code + (state ? '&state=' + state : '');
+                } else {
+                    window.location.href = '/';
+                }
+            } catch (err) {
+                errorEl.textContent = err.message;
+                errorEl.style.display = 'block';
+            }
+        });
+    </script>
+</body>
+</html>

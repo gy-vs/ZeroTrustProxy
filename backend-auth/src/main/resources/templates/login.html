@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZeroTrust IAP - 身份认证</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .login-card {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            width: 380px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        .logo {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .logo-icon {
+            width: 60px;
+            height: 60px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 16px;
+            font-size: 28px;
+            color: white;
+        }
+        .logo h1 {
+            color: #333;
+            font-size: 22px;
+            font-weight: 600;
+        }
+        .logo p {
+            color: #888;
+            font-size: 13px;
+            margin-top: 6px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: #333;
+            font-weight: 500;
+            font-size: 14px;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e8e8e8;
+            border-radius: 10px;
+            font-size: 14px;
+            transition: all 0.3s;
+            background: #fafafa;
+        }
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            background: white;
+        }
+        .btn {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-top: 10px;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+        .btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .message-box {
+            padding: 12px 16px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            text-align: center;
+            display: none;
+        }
+        .message-box.error {
+            background: #fef2f2;
+            color: #dc2626;
+            border: 1px solid #fecaca;
+        }
+        .message-box.success {
+            background: #f0fdf4;
+            color: #16a34a;
+            border: 1px solid #bbf7d0;
+        }
+        .message-box.visible {
+            display: block;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <div class="logo">
+            <div class="logo-icon">🔐</div>
+            <h1>ZeroTrust IAP</h1>
+            <p>统一身份认证中心</p>
+        </div>
+        
+
+        
+        <div class="message-box error" id="errorBox"></div>
+        <div class="message-box success" id="successBox"></div>
+        
+        <form id="loginForm">
+            <input type="hidden" id="clientId" name="client_id">
+            <input type="hidden" id="redirectUri" name="redirect_uri">
+            <input type="hidden" id="state" name="state">
+            <input type="hidden" id="nonce" name="nonce">
+            
+            <div class="form-group">
+                <label>用户名</label>
+                <input type="text" id="username" name="username" placeholder="请输入用户名" required autocomplete="username">
+            </div>
+            <div class="form-group">
+                <label>密码</label>
+                <input type="password" id="password" name="password" placeholder="请输入密码" required autocomplete="current-password">
+            </div>
+            <button type="submit" class="btn" id="submitBtn">登 录</button>
+        </form>
+    </div>
+    
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const clientId = params.get('client_id');
+        const redirectUri = params.get('redirect_uri');
+        const state = params.get('state');
+        const nonce = params.get('nonce');
+        const appName = params.get('app_name');
+        
+        if (clientId) {
+            document.getElementById('clientId').value = clientId;
+            document.getElementById('redirectUri').value = redirectUri || '';
+            document.getElementById('state').value = state || '';
+            document.getElementById('nonce').value = nonce || '';
+        }
+        
+        function showMessage(type, text) {
+            const errorBox = document.getElementById('errorBox');
+            const successBox = document.getElementById('successBox');
+            errorBox.classList.remove('visible');
+            successBox.classList.remove('visible');
+            
+            if (type === 'error') {
+                errorBox.textContent = text;
+                errorBox.classList.add('visible');
+            } else {
+                successBox.textContent = text;
+                successBox.classList.add('visible');
+            }
+        }
+        
+        document.getElementById('loginForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const submitBtn = document.getElementById('submitBtn');
+            const errorBox = document.getElementById('errorBox');
+            const successBox = document.getElementById('successBox');
+            
+            // 隐藏之前的消息
+            errorBox.classList.remove('visible');
+            successBox.classList.remove('visible');
+            
+            submitBtn.disabled = true;
+            submitBtn.textContent = '登录中...';
+            
+            try {
+                const res = await fetch('/api/users/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: document.getElementById('username').value,
+                        password: document.getElementById('password').value
+                    })
+                });
+                
+                const data = await res.json();
+                if (!res.ok) {
+                    let msg = data.message || '登录失败';
+                    if (msg === 'Invalid credentials') msg = '用户名或密码错误';
+                    if (msg === 'User not found') msg = '用户不存在';
+                    if (msg === 'User is disabled') msg = '用户已被禁用';
+                    throw new Error(msg);
+                }
+                
+                // 检查是否需要 OAuth 流程
+                if (data.mfaRequired) {
+                    showMessage('success', '✓ 登录成功，正在跳转到 MFA 验证...');
+                    window.location.href = '/mfa?user_id=' + data.user.id + '&client_id=' + clientId + '&redirect_uri=' + encodeURIComponent(redirectUri) + '&state=' + state;
+                } else if (clientId && redirectUri) {
+                    // 获取授权码前检查策略
+                    let codeUrl = '/oauth2/code?user_id=' + data.user.id + '&client_id=' + clientId + '&nonce=' + (nonce || '');
+                    console.log('appName:', appName);
+                    if (appName) {
+                        codeUrl += '&app_name=' + encodeURIComponent(appName);
+                    }
+                    console.log('codeUrl:', codeUrl);
+                    const codeRes = await fetch(codeUrl, {
+                        method: 'POST'
+                    });
+                    console.log('codeRes.status:', codeRes.status);
+                    const codeData = await codeRes.json();
+                    console.log('codeData:', codeData);
+                    
+                    if (!codeRes.ok) {
+                        // 策略拒绝访问
+                        if (codeRes.status === 403) {
+                            errorBox.textContent = '⛔ ' + (codeData.message || '您没有权限访问此应用');
+                            errorBox.classList.add('visible');
+                            submitBtn.disabled = false;
+                            submitBtn.textContent = '登 录';
+                            return;
+                        }
+                        throw new Error('获取授权码失败');
+                    }
+                    
+                    showMessage('success', '✓ 登录成功，正在跳转...');
+                    window.location.href = redirectUri + (redirectUri.includes('?') ? '&' : '?') + 'code=' + codeData.code + (state ? '&state=' + state : '');
+                } else {
+                    showMessage('success', '✓ 登录成功');
+                    localStorage.setItem('access_token', data.accessToken);
+                    window.location.href = '/';
+                }
+            } catch (err) {
+                showMessage('error', '✗ ' + err.message);
+                submitBtn.disabled = false;
+                submitBtn.textContent = '登 录';
+            }
+        });
+    </script>
+</body>
+</html>

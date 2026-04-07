@@ -1,0 +1,161 @@
+version: '3.8'
+
+services:
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: zerotrust-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root123456
+      MYSQL_DATABASE: zerotrust_auth
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123456"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zerotrust-network
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: zerotrust-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zerotrust-network
+
+  # 认证中心后端
+  backend-auth:
+    build:
+      context: ./backend-auth
+      dockerfile: Dockerfile
+    container_name: zerotrust-backend-auth
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zerotrust_auth?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root123456
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - zerotrust-network
+
+  # 控制台后端
+  backend-console:
+    build:
+      context: ./backend-console
+      dockerfile: Dockerfile
+    container_name: zerotrust-backend-console
+    restart: unless-stopped
+    ports:
+      - "9001:9001"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/zerotrust_console?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root123456
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9001/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - zerotrust-network
+
+  # 示例受保护应用
+  demo-app:
+    image: nginx:1.25-alpine
+    container_name: zerotrust-demo-app
+    restart: unless-stopped
+    volumes:
+      - ./demo-app/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./demo-app/html:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - zerotrust-network
+
+  # 网关代理
+  gateway-proxy:
+    build:
+      context: ./gateway-proxy
+      dockerfile: Dockerfile
+    container_name: zerotrust-gateway-proxy
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      AUTH_CENTER_URL: http://backend-auth:9000
+      CONSOLE_URL: http://backend-console:9001
+      REDIS_ADDR: redis:6379
+    depends_on:
+      - backend-auth
+      - backend-console
+      - redis
+      - demo-app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - zerotrust-network
+
+  # 管理后台前端
+  frontend-admin:
+    build:
+      context: ./frontend-admin
+      dockerfile: Dockerfile
+    container_name: zerotrust-frontend-admin
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend-console
+    networks:
+      - zerotrust-network
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  zerotrust-network:
+    driver: bridge

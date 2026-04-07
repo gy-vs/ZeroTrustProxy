@@ -1,0 +1,28 @@
+server:
+  port: 8080
+
+auth:
+  center_url: "http://backend-auth:9000"
+  # 浏览器重定向使用的外部地址
+  external_url: "http://localhost:9000"
+  jwt_public_key_url: "http://backend-auth:9000/.well-known/jwks.json"
+
+console:
+  url: "http://backend-console:9001"
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+# 应用路由配置
+# Docker 环境使用容器名称，本地开发需修改为 localhost
+applications:
+  - name: "demo-app"
+    path_prefix: "/demo"
+    upstream: "http://demo-app:80"
+
+rate_limit:
+  enabled: true
+  requests_per_second: 100
+  burst: 200

@@ -1,0 +1,14 @@
+server:
+  port: 9001
+
+spring:
+  datasource:
+    url: jdbc:mysql://mysql:3306/zerotrust_console?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true
+    username: root
+    password: root123456
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+jwt:
+  secret: zerotrust-secret-key-for-jwt-signing-must-be-at-least-256-bits
